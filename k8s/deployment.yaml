@@ -1,0 +1,201 @@
+```json
+{
+  "manifests": {
+    "deployment.yaml": "apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: testnew
+  labels:
+    app: testnew
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: testnew
+  template:
+    metadata:
+      labels:
+        app: testnew
+    spec:
+      containers:
+      - name: testnew
+        image: testnew-image:latest
+        ports:
+        - containerPort: 5000
+        resources:
+          requests:
+            memory: \"512Mi\"
+            cpu: \"500m\"
+          limits:
+            memory: \"1024Mi\"
+            cpu: \"1000m\"
+        livenessProbe:
+          httpGet:
+            path: /api/v1/resource
+            port: 5000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /api/v1/resource
+            port: 5000
+          initialDelaySeconds: 20
+          periodSeconds: 10
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 3000
+          fsGroup: 2000
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+      strategy:
+        type: RollingUpdate
+        rollingUpdate:
+          maxUnavailable: 1
+          maxSurge: 1
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: testnew-pdb
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: testnew",
+    "service.yaml": "apiVersion: v1
+kind: Service
+metadata:
+  name: testnew
+  labels:
+    app: testnew
+spec:
+  type: ClusterIP
+  ports:
+  - port: 5000
+    targetPort: 5000
+    protocol: TCP
+  selector:
+    app: testnew",
+    "configmap.yaml": "apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: testnew-config
+  labels:
+    app: testnew
+data:
+  production.yaml: |
+    database_url: \"postgresql://user:password@localhost/dbname\"
+    secret_key: \"your-production-secret-key\"
+    logging_level: \"INFO\"",
+    "secret.yaml": "apiVersion: v1
+kind: Secret
+metadata:
+  name: testnew-secret
+  labels:
+    app: testnew
+type: Opaque
+data:
+  database_url: \"BASE64_ENCODED_DB_URL\"
+  secret_key: \"BASE64_ENCODED_SECRET_KEY\"",
+    "ingress.yaml": "apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: testnew-ingress
+  labels:
+    app: testnew
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    kubernetes.io/ingress.class: nginx
+spec:
+  tls:
+  - hosts:
+    - testnew.example.com
+    secretName: testnew-tls
+  rules:
+  - host: testnew.example.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: testnew
+            port:
+              number: 5000",
+    "hpa.yaml": "apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: testnew-hpa
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: testnew
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80",
+    "network-policy.yaml": "apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: testnew-network-policy
+spec:
+  podSelector:
+    matchLabels:
+      app: testnew
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: testnew
+  egress:
+  - to:
+    - podSelector:
+        matchLabels:
+          app: testnew
+    ports:
+    - protocol: TCP
+      port: 5000"
+  },
+  "kustomization.yaml": "apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- deployment.yaml
+- service.yaml
+- configmap.yaml
+- secret.yaml
+- ingress.yaml
+- hpa.yaml
+- network-policy.yaml
+configurations:
+- kustomization.yaml",
+  "instructions": "1. Ensure Kubernetes cluster is set up and kubectl is configured.
+2. Apply manifests using kubectl:
+   - kubectl apply -f deployment.yaml
+   - kubectl apply -f service.yaml
+   - kubectl apply -f configmap.yaml
+   - kubectl apply -f secret.yaml
+   - kubectl apply -f ingress.yaml
+   - kubectl apply -f hpa.yaml
+   - kubectl apply -f network-policy.yaml
+3. Use kustomize for GitOps setup:
+   - Place kustomization.yaml in your GitOps repository.
+   - Ensure secrets are securely updated with actual values using kubectl command:
+     kubectl create secret generic testnew-secret --from-literal=database_url= --from-literal=secret_key=
+4. Monitor deployments and logs using kubectl and Cloud provider dashboards."
+}
+```
