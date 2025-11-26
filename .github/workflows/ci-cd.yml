@@ -1,0 +1,152 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v2
+
+    - name: Set up Python
+      uses: actions/setup-python@v2
+      with:
+        python-version: '3.9'
+
+    - name: Install dependencies
+      run: |
+        python -m venv venv
+        . venv/bin/activate
+        pip install -r requirements.txt
+
+    - name: Generate artifacts
+      run: |
+        mkdir -p artifacts
+        cp -r testnew artifacts/
+
+  quality_gates:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v2
+
+    - name: Set up Python
+      uses: actions/setup-python@v2
+      with:
+        python-version: '3.9'
+
+    - name: Linting
+      run: |
+        . venv/bin/activate
+        pip install flake8
+        flake8 testnew
+
+    - name: Unit tests
+      run: |
+        . venv/bin/activate
+        pip install pytest pytest-cov
+        pytest --cov=testnew --cov-report=xml
+
+    - name: Security scanning
+      uses: docker://anchore/scan-action:latest
+      with:
+        image: 'python:3.9'
+
+    - name: Code quality analysis
+      uses: github/codeql-action/init@v1
+      with:
+        languages: python
+
+  integration:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v2
+
+    - name: Build Docker image
+      run: |
+        docker build -t testnew:latest .
+
+    - name: Image scanning
+      uses: aquasecurity/trivy-action@v0.0.5
+      with:
+        image: 'testnew:latest'
+
+    - name: Run integration tests
+      run: |
+        . venv/bin/activate
+        pytest --cov=testnew --cov-report=xml
+
+  deployment:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v2
+
+    - name: Deploy to staging
+      run: |
+        docker-compose -f docker-compose.yml up -d
+
+    - name: Run smoke tests
+      run: |
+        curl --fail http://localhost:5000/health || exit 1
+
+    - name: Request production deployment approval
+      uses: actions/github-script@v3
+      with:
+        script: |
+          github.rest.pulls.createReview({
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            pull_number: context.payload.pull_request.number,
+            event: 'REQUEST_CHANGES',
+            body: 'Approve this deployment to production.'
+          })
+
+    - name: Deploy to production
+      if: ${{ github.event.pull_request.merged }}
+      run: |
+        docker-compose -f docker-compose.yml up -d
+
+    - name: Rollback capability
+      run: |
+        docker-compose -f docker-compose.yml down
+
+  notifications:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Send success/failure notifications
+      uses: actions/github-script@v3
+      with:
+        script: |
+          const message = `CI/CD Pipeline ${context.job} ${context.conclusion}`;
+          github.rest.issues.createComment({
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            issue_number: context.payload.pull_request.number,
+            body: message
+          });
+
+    - name: Update deployment status
+      uses: actions/github-script@v3
+      with:
+        script: |
+          const message = `Deployment to ${context.job} completed.`;
+          github.rest.issues.createComment({
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            issue_number: context.payload.pull_request.number,
+            body: message
+          });

@@ -1,0 +1,9 @@
+📝 Instructions:
+
+1. Ensure your GitHub repository has Actions enabled.
+2. Place the ci-cd.yml file in the .github/workflows directory of your repository.
+3. Commit and push the changes.
+4. Configure any necessary secrets or environment variables in the GitHub repository settings.
+5. Monitor the Actions tab in your repository to see the pipeline execution.
+
+Ensure Docker and docker-compose are installed on the machine running the pipeline if you are testing locally.
